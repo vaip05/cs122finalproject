@@ -53,10 +53,13 @@ BOX_COLOR_FOCUSED = (80, 180, 80)      # green
 BOX_COLOR_DISTRACTED = (60, 140, 255)  # orange
 BOX_COLOR_AWAY = (120, 120, 120)       # gray
 
+# Public student-habits CSV (study hours, social media, sleep, exam score, etc.)
 EXTERNAL_DATA_URL = (
-    "https://raw.githubusercontent.com/fivethirtyeight/data/master/"
-    "college-majors/recent-grads.csv"
+    "https://raw.githubusercontent.com/Josh-test-lab/website-assets-repository/"
+    "main/posts/Dataset%20Exploration%20and%20Analysis%20EP.2/"
+    "student_habits_performance.csv"
 )
+EXTERNAL_DATA_NAME = "Student Habits vs Academic Performance"
 
 APP_NAME = "FocusBuddy"
 PRODUCT_LABEL = "FocusGuard"

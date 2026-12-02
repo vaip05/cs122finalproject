@@ -15,7 +15,7 @@ from PIL import Image, ImageTk
 import config
 from focusbuddy.cv.focus_pipeline import FocusPipeline
 from focusbuddy.data import storage
-from focusbuddy.data.external import ensure_external_data
+from focusbuddy.data.external import compare_user_to_public_habits, format_comparison_message
 
 FOCUS_COLORS = {
     "focused": "#2a9d8f",
@@ -602,11 +602,11 @@ class MainWindow(tk.Tk):
 
     def fetch_external_data(self) -> None:
         try:
-            path = ensure_external_data(force_refresh=True)
-            messagebox.showinfo(
-                config.APP_NAME,
-                f"External study data ready at:\n{path}",
-            )
+            # Force a fresh download so the web-access demo is obvious.
+            if config.EXTERNAL_STUDY_CSV.exists():
+                config.EXTERNAL_STUDY_CSV.unlink()
+            result = compare_user_to_public_habits()
+            messagebox.showinfo(config.APP_NAME, format_comparison_message(result))
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror(config.APP_NAME, f"Could not fetch external data:\n{exc}")
 
