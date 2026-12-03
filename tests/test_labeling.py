@@ -52,6 +52,12 @@ def test_low_understand_is_distracted():
     assert map_to_focus_label(True, "understand", 0.4, threshold=0.6, **sig) == "distracted"
 
 
+def _smoother():
+    """Fixed timings so these tests don't depend on whatever config.py is tuned to."""
+    return LabelSmoother(smoothing_seconds=3.0, away_smoothing_seconds=1.0,
+                         distracted_smoothing_seconds=1.5, grace_seconds=0.25)
+
+
 def _feed(sm, label, start, seconds, fps=12):
     t = start
     for _ in range(int(seconds * fps)):
@@ -61,7 +67,7 @@ def _feed(sm, label, start, seconds, fps=12):
 
 
 def test_smoother_flips_to_away_in_about_a_second():
-    sm = LabelSmoother()
+    sm = _smoother()
     sm.reset("focused")
     t = _feed(sm, "away", 0.0, 0.9)
     assert sm.current_label == "focused"
@@ -70,7 +76,7 @@ def test_smoother_flips_to_away_in_about_a_second():
 
 
 def test_smoother_needs_three_seconds_to_become_focused():
-    sm = LabelSmoother()
+    sm = _smoother()
     t = _feed(sm, "focused", 0.0, 2.8)
     assert sm.current_label == "away"
     _feed(sm, "focused", t, 0.4)
@@ -78,7 +84,7 @@ def test_smoother_needs_three_seconds_to_become_focused():
 
 
 def test_single_frame_blip_does_not_reset_timer():
-    sm = LabelSmoother()
+    sm = _smoother()
     sm.reset("focused")
     t = _feed(sm, "distracted", 0.0, 1.0)
     sm.update("focused", t)          # one-frame blip back
@@ -88,7 +94,7 @@ def test_single_frame_blip_does_not_reset_timer():
 
 
 def test_long_interruption_does_reset_timer():
-    sm = LabelSmoother()
+    sm = _smoother()
     sm.reset("focused")
     t = _feed(sm, "distracted", 0.0, 1.0)
     t = _feed(sm, "focused", t, 1.0)  # genuinely back to work
