@@ -27,3 +27,5 @@ logs/
 data/*.csv
 data/*.json
 output/
+demo_data/
+demo_output/
