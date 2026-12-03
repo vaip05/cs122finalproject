@@ -35,8 +35,8 @@ OFF_CENTER_DISTRACT_RATIO = 0.28
 SMALL_FACE_AREA_RATIO = 0.45
 
 # Used by Ara's smoother; exposed here so both sides share one value
-SMOOTHING_SECONDS = 3.0
-DISTRACTED_SMOOTHING_SECONDS = 1.5
+SMOOTHING_SECONDS = 1.5
+DISTRACTED_SMOOTHING_SECONDS = 0.75
 # Flip to away much faster so leaving the desk doesn't keep saying "focused"
 AWAY_SMOOTHING_SECONDS = 1.0
 
