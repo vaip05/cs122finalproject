@@ -6,6 +6,8 @@ Uses Ara's map_to_focus_label / LabelSmoother from labeling.py.
 
 from __future__ import annotations
 
+import queue
+import statistics
 import threading
 import time
 from dataclasses import dataclass
@@ -21,6 +23,9 @@ from focusbuddy.cv.face_detector import BBox, FaceDetector
 from focusbuddy.cv.labeling import LabelSmoother, map_to_focus_label
 
 FocusCallback = Callable[[dict], None]
+
+# Proposed (Ara): number of early face detections averaged into the "normal face size".
+BASELINE_FRAMES = 15
 
 
 @dataclass
@@ -68,6 +73,12 @@ class FocusPipeline:
         self._last_bbox: Optional[BBox] = None
         self._last_infer_time = 0.0
         self._baseline_face_area: Optional[float] = None
+        self._baseline_samples: list = []
+        # Proposed (Ara): the model runs on its own worker thread so the preview
+        # never freezes. maxsize=1 → if the model is still busy, newer crops are skipped.
+        self._infer_queue: "queue.Queue[Optional[np.ndarray]]" = queue.Queue(maxsize=1)
+        self._infer_thread: Optional[threading.Thread] = None
+        self._emotion_lock = threading.Lock()
         self._cached_emotion = EmotionPrediction(
             engagement_label="unknown",
             engagement_confidence=0.0,
@@ -106,12 +117,16 @@ class FocusPipeline:
         if not (self._thread and self._thread.is_alive()):
             self._thread = threading.Thread(target=self._loop, daemon=True)
             self._thread.start()
+        if model_ok and not (self._infer_thread and self._infer_thread.is_alive()):
+            self._infer_thread = threading.Thread(target=self._infer_loop, daemon=True)
+            self._infer_thread.start()
         return True
 
     def start(self) -> None:
         """Begin logging focus events for a study session."""
         self.smoother.reset("away")
         self._baseline_face_area = None
+        self._baseline_samples = []
         self._logging = True
         self._paused.clear()
 
@@ -130,6 +145,10 @@ class FocusPipeline:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=3.0)
         self._thread = None
+        if self._infer_thread and self._infer_thread.is_alive():
+            self._put_latest(None)  # None tells the worker to exit
+            self._infer_thread.join(timeout=3.0)
+        self._infer_thread = None
         self.camera.close()
         self.status_message = "stopped"
 
@@ -215,7 +234,12 @@ class FocusPipeline:
 
         area = float(w * h)
         if self._baseline_face_area is None:
-            self._baseline_face_area = area
+            # Proposed (Ara): use the median of the first few detections instead of
+            # only the first one, so leaning back at the start doesn't skew the baseline.
+            self._baseline_samples.append(area)
+            if len(self._baseline_samples) < BASELINE_FRAMES:
+                return off_center, False
+            self._baseline_face_area = statistics.median(self._baseline_samples)
         face_too_small = area < self._baseline_face_area * config.SMALL_FACE_AREA_RATIO
         return off_center, face_too_small
 
@@ -263,8 +287,8 @@ class FocusPipeline:
             if run_model:
                 crop = self.face_detector.crop_box(frame, bbox)
                 if crop is not None and self.emotion_model.ready:
-                    pred = self.emotion_model.predict(crop)
-                    self._cached_emotion = pred
+                    # Hand the crop to the worker thread instead of blocking here.
+                    self._put_latest(crop)
                 elif not self.emotion_model.ready:
                     pred = EmotionPrediction(
                         engagement_label="understand",
@@ -276,6 +300,8 @@ class FocusPipeline:
                         scores={},
                     )
                     self._cached_emotion = pred
+            with self._emotion_lock:
+                pred = self._cached_emotion
 
             confidence = max(pred.engagement_confidence, pred.fer_confidence)
             fer_label = pred.fer_label
@@ -319,6 +345,33 @@ class FocusPipeline:
         )
         self.last_sample = sample
         return sample
+
+    def _put_latest(self, item: Optional[np.ndarray]) -> None:
+        """Queue an item for the worker, replacing any crop it hasn't started on."""
+        try:
+            self._infer_queue.put_nowait(item)
+        except queue.Full:
+            try:
+                self._infer_queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._infer_queue.put_nowait(item)
+            except queue.Full:
+                pass
+
+    def _infer_loop(self) -> None:
+        """Worker thread: run the (slow) HF models off the preview loop."""
+        while True:
+            crop = self._infer_queue.get()
+            if crop is None:
+                return
+            try:
+                pred = self.emotion_model.predict(crop)
+                with self._emotion_lock:
+                    self._cached_emotion = pred
+            except Exception as exc:  # noqa: BLE001
+                self.status_message = f"model error: {exc}"
 
     def _loop(self) -> None:
         while not self._stop.is_set():
