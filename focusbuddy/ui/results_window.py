@@ -7,6 +7,10 @@ Open it from the main window's "Previous sessions" button:
     from focusbuddy.ui.results_window import ResultsWindow
     ResultsWindow(self)            # self = the Tk root / MainWindow
 
+Or straight to one session's results (e.g. right after End session):
+
+    ResultsWindow(self, session_id=finished_session_id)
+
 Or on its own for testing (uses demo data if you pass --data-dir):
 
     python -m focusbuddy.ui.results_window --data-dir demo_data --out-dir demo_output
@@ -50,7 +54,8 @@ def _fmt_pct(value: float) -> str:
 
 class ResultsWindow(tk.Toplevel):
     def __init__(self, master: Optional[tk.Misc] = None,
-                 data_dir: Optional[Path] = None, out_dir: Optional[Path] = None) -> None:
+                 data_dir: Optional[Path] = None, out_dir: Optional[Path] = None,
+                 session_id: Optional[str] = None) -> None:
         super().__init__(master)
         self.title(f"{config.APP_NAME} — Previous sessions")
         self.geometry("980x780")
@@ -67,6 +72,8 @@ class ResultsWindow(tk.Toplevel):
 
         self._build()
         self.reload()
+        if session_id:
+            self.show_session(session_id)
 
     # ------------------------------------------------------------ layout
     def _build(self) -> None:
@@ -97,7 +104,8 @@ class ResultsWindow(tk.Toplevel):
         self.session_var = tk.StringVar(value=ALL_SESSIONS)
         self.session_box = ttk.Combobox(sess, textvariable=self.session_var, state="readonly", width=60)
         self.session_box.pack(side="left", fill="x", expand=True)
-        self.session_box.bind("<<ComboboxSelected>>", lambda _e: self.show_totals())
+        self.session_box.bind("<<ComboboxSelected>>", lambda _e: self._on_session_picked())
+        ttk.Button(sess, text="Latest session", command=self.show_latest).pack(side="left", padx=(8, 0))
         ttk.Button(sess, text="Reload CSVs", command=self.reload).pack(side="left", padx=8)
 
         # Totals
@@ -216,6 +224,42 @@ class ResultsWindow(tk.Toplevel):
         if sid is None:
             return self.filtered
         return self.filtered[self.filtered["session_id"] == sid]
+
+    # ------------------------------------------------------------ single-session view
+    def _on_session_picked(self) -> None:
+        self.show_totals()
+        sid = self.selected_session_id()
+        if sid is not None:
+            self._draw_timeline(sid)
+
+    def show_session(self, session_id: str) -> None:
+        """Select one session (clearing filters if needed) and show its totals + timeline."""
+        if session_id not in self._session_ids.values():
+            self.reset_filters()
+        for text, sid in self._session_ids.items():
+            if sid == session_id:
+                self.session_var.set(text)
+                self._on_session_picked()
+                return
+        self._set_status(f"Session {session_id} has no saved data yet.")
+
+    def show_latest(self) -> None:
+        if self.summary.empty:
+            messagebox.showinfo("No sessions", "No sessions saved yet.", parent=self)
+            return
+        self.reload()  # pick up a session that just ended
+        latest = self.summary.sort_values("start_time")["session_id"].iloc[-1]
+        self.show_session(latest)
+
+    def _draw_timeline(self, session_id: str) -> None:
+        try:
+            visualize.plot_focus_timeline(session_id, self.data, self.summary, self.out_dir)
+        except Exception as exc:  # noqa: BLE001
+            self._set_status(f"Could not draw timeline: {exc}")
+            return
+        self.chart_var.set("Session timeline")
+        self.tabs.select(0)
+        self.show_chart()
 
     # ------------------------------------------------------------ totals
     def show_totals(self) -> None:
