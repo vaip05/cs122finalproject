@@ -16,6 +16,7 @@ import config
 from focusbuddy.cv.focus_pipeline import FocusPipeline
 from focusbuddy.data import storage
 from focusbuddy.data.external import compare_user_to_public_habits, format_comparison_message
+from focusbuddy.ui.results_window import ResultsWindow
 
 FOCUS_COLORS = {
     "focused": "#2a9d8f",
@@ -407,8 +408,11 @@ class MainWindow(tk.Tk):
             f"Session saved.\n\nFocus {self._focus_percent():.0f}% · "
             f"{self._stats['distraction_bursts']} distraction burst(s).",
         )
+        finished_id = self.session["session_id"]
         self._reset_session_state()
         self.show_home()
+        # Proposed (Ara): open the results window on the session that just ended.
+        ResultsWindow(self, session_id=finished_id)
 
     def _reset_live_stats(self) -> None:
         self._stats = {
@@ -594,11 +598,8 @@ class MainWindow(tk.Tk):
         )
 
     def open_results_placeholder(self) -> None:
-        messagebox.showinfo(
-            config.APP_NAME,
-            "Previous sessions / analysis UI is Author #2 (Ara)'s portion.\n\n"
-            "Session data is already being saved under data/ for that work.",
-        )
+        # Proposed (Ara): open the results window (Author #2's page).
+        ResultsWindow(self)
 
     def fetch_external_data(self) -> None:
         try:
